@@ -1,0 +1,93 @@
+import 'package:path/path.dart';
+import 'package:sqflite/sqflite.dart';
+import '../models/task.dart';
+
+class DatabaseHelper {
+  // Jedna wspólna instancja klasy (singleton), aby nie otwierać bazy wielokrotnie
+  static final DatabaseHelper instance = DatabaseHelper._init();
+  static Database? _database;
+
+  DatabaseHelper._init();
+
+  // Zwraca otwartą bazę danych lub otwiera ją przy pierwszym użyciu
+  Future<Database> get database async {
+    if (_database != null) return _database!;
+    _database = await _initDB('tasks.db');
+    return _database!;
+  }
+
+  // Ustala ścieżkę pliku bazy danych w pamięci urządzenia i otwiera bazę SQLite
+  Future<Database> _initDB(String fileName) async {
+    final dbPath = await getDatabasesPath();
+    final path = join(dbPath, fileName);
+
+    return openDatabase(
+      path,
+      version: 1,
+      onCreate: _createDB,
+    );
+  }
+
+  // Tworzy tabelę 'tasks' podczas pierwszego uruchomienia aplikacji
+  Future<void> _createDB(Database db, int version) async {
+    await db.execute('''
+      CREATE TABLE tasks (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        category TEXT NOT NULL,
+        date TEXT NOT NULL,
+        isDone INTEGER NOT NULL
+      )
+    ''');
+  }
+
+  // Pobiera wszystkie zadania z bazy danych (od najnowszych)
+  Future<List<Task>> getAllTasks() async {
+    final db = await database;
+    final maps = await db.query('tasks', orderBy: 'id DESC');
+    return maps.map((map) => Task.fromMap(map)).toList();
+  }
+
+  // Pobiera zadania przypisane do konkretnej daty (np. '2026-11-30')
+  Future<List<Task>> getTasksByDate(String date) async {
+    final db = await database;
+    final maps = await db.query(
+      'tasks',
+      where: 'date = ?',
+      whereArgs: [date],
+      orderBy: 'id DESC',
+    );
+    return maps.map((map) => Task.fromMap(map)).toList();
+  }
+
+  // Dodaje nowe zadanie do tabeli 'tasks'
+  Future<void> insertTask(Task task) async {
+    final db = await database;
+    await db.insert(
+      'tasks',
+      task.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  // Aktualizuje status ukończenia (isDone) dla zadania o podanym id
+  Future<void> updateTaskStatus(String id, bool isDone) async {
+    final db = await database;
+    await db.update(
+      'tasks',
+      {'isDone': isDone ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  // Usuwa zadanie o podanym id z bazy danych
+  Future<void> deleteTask(String id) async {
+    final db = await database;
+    await db.delete(
+      'tasks',
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+}

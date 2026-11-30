@@ -1,11 +1,13 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../db/database_helper.dart';
 import '../models/task.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final bool isActive;
+
+  const HomeScreen({super.key, this.isActive = true});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -24,10 +26,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<Task> _tasks = [];
 
+  // Sterowanie rozwinięciem menu ustawień oraz stanem wyciszenia dźwięków
+  bool _isSettingsOpen = false;
+  bool _isMuted = false;
+
   @override
   void initState() {
     super.initState();
     _loadTasks();
+    _loadSettings();
 
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       setState(() {
@@ -39,9 +46,22 @@ class _HomeScreenState extends State<HomeScreen> {
       if (_sheetController.isAttached) {
         setState(() {
           _sheetExtent = _sheetController.size;
+          // Zamyka rozwinięte menu ustawień podczas wysuwania dolnej szuflady
+          if (_sheetExtent > 0.15 && _isSettingsOpen) {
+            _isSettingsOpen = false;
+          }
         });
       }
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Odświeżenie listy zadań po powrocie gestem swipe z ekranu kalendarza
+    if (!oldWidget.isActive && widget.isActive) {
+      _loadTasks();
+    }
   }
 
   @override
@@ -51,28 +71,20 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
+  // Pobiera zadania z bazy danych SQLite wyłącznie dla dzisiejszej daty
   Future<void> _loadTasks() async {
-    final prefs = await SharedPreferences.getInstance();
-    final String? tasksJson = prefs.getString('saved_tasks');
-
-    if (tasksJson != null) {
-      final List<dynamic> decodedList = jsonDecode(tasksJson);
-      setState(() {
-        _tasks = decodedList.map((item) => Task.fromJson(item)).toList();
-      });
-    } else {
-      setState(() {
-        _tasks = [
-        ];
-      });
-      _saveTasks();
-    }
+    final String today = Task.formatDate(DateTime.now());
+    final tasksFromDb = await DatabaseHelper.instance.getTasksByDate(today);
+    if (!mounted) return;
+    setState(() {
+      _tasks = tasksFromDb;
+    });
   }
 
-  Future<void> _saveTasks() async {
-    final prefs = await SharedPreferences.getInstance();
-    final String encodedList = jsonEncode(_tasks.map((t) => t.toJson()).toList());
-    await prefs.setString('saved_tasks', encodedList);
+  // Usuwa zadanie z bazy SQLite i odświeża listę zadań na ekranie
+  Future<void> _deleteTask(String id) async {
+    await DatabaseHelper.instance.deleteTask(id);
+    await _loadTasks();
   }
 
   String get _formattedTime {
@@ -88,23 +100,41 @@ class _HomeScreenState extends State<HomeScreen> {
     return _tasks.where((t) => t.category == _selectedCategory).toList();
   }
 
+  // Otwiera ekran dodawania nowego zadania i odświeża listę po zapisaniu
   Future<void> _openAddTaskScreen() async {
-    // Otwiera pełny ekran i czeka (await), aż użytkownik wróci z nowym zadaniem
-    final Task? newTask = await Navigator.push<Task>(
+    // Otwiera pełny ekran i czeka (await), aż użytkownik wróci po dodaniu zadania
+    final bool? added = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (context) => const _AddTaskScreen(),
+        builder: (context) => const AddTaskScreen(),
       ),
     );
 
-    // Jeśli użytkownik kliknął "Zapisz" (a nie zamknął ekranu krzyżykiem X)
-    if (newTask != null) {
-      setState(() {
-        _tasks.insert(0, newTask);
-      });
-      _saveTasks();
+    // Jeśli użytkownik zapisał zadanie (a nie zamknął ekranu krzyżykiem X)
+    if (added == true) {
+      await _loadTasks();
     }
+  }
+
+  // Wczytuje zapisany stan wyciszenia dźwięków z SharedPreferences
+  Future<void> _loadSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedMute = prefs.getBool('is_muted') ?? false;
+    if (!mounted) return;
+    setState(() {
+      _isMuted = savedMute;
+    });
+  }
+
+  // Przełącza wyciszenie dźwięków i zapisuje zmianę w SharedPreferences
+  Future<void> _toggleMute() async {
+    final bool newValue = !_isMuted;
+    setState(() {
+      _isMuted = newValue;
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('is_muted', newValue);
   }
 
   @override
@@ -140,51 +170,19 @@ class _HomeScreenState extends State<HomeScreen> {
               // DOCELOWA GRAFIKA 
               // child: Image.asset('assets/images/tlo.png', fit: BoxFit.cover),
             ),
-            // 1. GÓRA: Godzina + Ustawienia znikające przy scrollowaniu
+            // 1. GÓRA: Wyśrodkowana godzina
             Positioned(
-              top: 8,
+              top: 12,
               left: 16,
               right: 16,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Text(
-                    _formattedTime,
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.5,
-                        ),
-                  ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: IgnorePointer(
-                      ignoring: settingsOpacity < 0.1,
-                      child: Opacity(
-                        opacity: settingsOpacity,
-                        child: IconButton(
-                          // TYMCZASOWY KWADRAT
-                          icon: Container(
-                            width: 32,
-                            height: 32,
-                            decoration: BoxDecoration(
-                              color: Colors.grey.shade400,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: const Center(
-                              child: Text('SET', style: TextStyle(fontSize: 9, color: Colors.white)),
-                            ),
-                          ),
-                          // DOCELOWA GRAFIKA
-                          // icon: Image.asset('assets/images/ustawienia.png', width: 32, height: 32),
-                          tooltip: 'Ustawienia',
-                          onPressed: () {
-                            // TODO: Nawigacja do ekranu ustawień
-                          },
-                        ),
+              child: Center(
+                child: Text(
+                  _formattedTime,
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.5,
                       ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
 
@@ -222,6 +220,115 @@ class _HomeScreenState extends State<HomeScreen> {
                         const SizedBox(height: 16),
                       ],
                     ),
+                  ),
+                ),
+              ),
+            ),
+
+            // PRAWY GÓRNY RÓG: Rozwijane pionowo w dół menu ustawień (nad warstwą Chochlika)
+            Positioned(
+              top: 10,
+              right: 16,
+              child: IgnorePointer(
+                ignoring: settingsOpacity < 0.1,
+                child: Opacity(
+                  opacity: settingsOpacity,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      // Główny kwadratowy przycisk koła zębatego otwierający/zamykający listę
+                      Tooltip(
+                        message: 'Ustawienia',
+                        child: GestureDetector(
+                          onTap: () {
+                            setState(() {
+                              _isSettingsOpen = !_isSettingsOpen;
+                            });
+                          },
+                          // TYMCZASOWY KWADRAT
+                          child: Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: _isSettingsOpen
+                                  ? Colors.deepPurple
+                                  : Colors.deepPurple.shade100,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: Colors.deepPurple,
+                                width: 1.5,
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.settings_rounded,
+                              size: 22,
+                              color: _isSettingsOpen
+                                  ? Colors.white
+                                  : Colors.deepPurple,
+                            ),
+                          ),
+                          // DOCELOWA GRAFIKA
+                          // child: Image.asset('assets/images/ustawienia.png', width: 40, height: 40),
+                        ),
+                      ),
+                      // Pionowa lista przycisków rozwijana bezpośrednio pod kołem zębatym
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeInOut,
+                        child: _isSettingsOpen
+                            ? Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const SizedBox(height: 8),
+                                  // Pierwszy przycisk: Wycisz dźwięki
+                                  Tooltip(
+                                    message: _isMuted
+                                        ? 'Włącz dźwięki'
+                                        : 'Wycisz dźwięki',
+                                    child: GestureDetector(
+                                      onTap: _toggleMute,
+                                      // TYMCZASOWY KWADRAT
+                                      child: Container(
+                                        width: 40,
+                                        height: 40,
+                                        decoration: BoxDecoration(
+                                          color: _isMuted
+                                              ? Colors.deepPurple
+                                              : Colors.white,
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          border: Border.all(
+                                            color: Colors.deepPurple,
+                                            width: 1.5,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          _isMuted
+                                              ? Icons.volume_off_rounded
+                                              : Icons.volume_up_rounded,
+                                          size: 22,
+                                          color: _isMuted
+                                              ? Colors.white
+                                              : Colors.deepPurple,
+                                        ),
+                                      ),
+                                      // DOCELOWA GRAFIKA
+                                      // child: Image.asset(
+                                      //   _isMuted ? 'assets/images/dzwiek_off.png' : 'assets/images/dzwiek_on.png',
+                                      //   width: 40,
+                                      //   height: 40,
+                                      // ),
+                                    ),
+                                  ),
+                                  // MIEJSCE NA KOLEJNE PRZYCISKI (np. losowanie zadania):
+                                  // const SizedBox(height: 8),
+                                  // Kolejny kwadratowy przycisk 40×40...
+                                ],
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -324,6 +431,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 color: Colors.transparent,
                                 child: CheckboxListTile(
                                   contentPadding: EdgeInsets.zero,
+                                  controlAffinity: ListTileControlAffinity.leading,
                                   value: task.isDone,
                                   title: Text(
                                     task.title,
@@ -336,11 +444,39 @@ class _HomeScreenState extends State<HomeScreen> {
                                           : Colors.black87,
                                     ),
                                   ),
-                                  onChanged: (value) {
+                                  secondary: IconButton(
+                                    tooltip: 'Usuń zadanie',
+                                    // TYMCZASOWY KWADRAT
+                                    icon: Container(
+                                      width: 28,
+                                      height: 28,
+                                      decoration: BoxDecoration(
+                                        color: Colors.red.shade100,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: const Center(
+                                        child: Text(
+                                          'X',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.red,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    // DOCELOWA GRAFIKA
+                                    // icon: Image.asset('assets/images/usun.png', width: 28, height: 28),
+                                    onPressed: () => _deleteTask(task.id),
+                                  ),
+                                  onChanged: (value) async {
+                                    final bool newStatus = value ?? false;
                                     setState(() {
-                                      task.isDone = value ?? false;
+                                      task.isDone = newStatus;
                                     });
-                                    _saveTasks();
+                                    // Zapisuje nowy status ukończenia w bazie SQLite
+                                    await DatabaseHelper.instance
+                                        .updateTaskStatus(task.id, newStatus);
                                   },
                                 ),
                               ),
@@ -360,14 +496,16 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _AddTaskScreen extends StatefulWidget {
-  const _AddTaskScreen();
+class AddTaskScreen extends StatefulWidget {
+  final String? initialDate;
+
+  const AddTaskScreen({super.key, this.initialDate});
 
   @override
-  State<_AddTaskScreen> createState() => _AddTaskScreenState();
+  State<AddTaskScreen> createState() => _AddTaskScreenState();
 }
 
-class _AddTaskScreenState extends State<_AddTaskScreen> {
+class _AddTaskScreenState extends State<AddTaskScreen> {
   final TextEditingController _titleController = TextEditingController();
   TaskCategory _selectedCategory = TaskCategory.wazne;
 
@@ -377,22 +515,33 @@ class _AddTaskScreenState extends State<_AddTaskScreen> {
     super.dispose();
   }
 
-  void _submit() {
+  // Zapisuje nowe zadanie bezpośrednio do bazy SQLite i zamyka ekran
+  Future<void> _submit() async {
     final text = _titleController.text.trim();
     if (text.isEmpty) return;
+
+    final String taskDate =
+        widget.initialDate ?? Task.formatDate(DateTime.now());
 
     final newTask = Task(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
       title: text,
       category: _selectedCategory,
+      date: taskDate,
     );
 
-    // Zamyka ekran i przekazuje gotowy obiekt newTask z powrotem do HomeScreen
-    Navigator.pop(context, newTask);
+    await DatabaseHelper.instance.insertTask(newTask);
+    if (!mounted) return;
+
+    // Zamyka ekran i informuje poprzedni widok, że dodano nowe zadanie
+    Navigator.pop(context, true);
   }
 
   @override
   Widget build(BuildContext context) {
+    final String displayedDate =
+        widget.initialDate ?? Task.formatDate(DateTime.now());
+
     return Scaffold(
       backgroundColor: const Color(0xFFF5F3FF),
       appBar: AppBar(
@@ -407,6 +556,14 @@ class _AddTaskScreenState extends State<_AddTaskScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Text(
+              'Przypisana data: $displayedDate',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Colors.deepPurple,
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+            const SizedBox(height: 12),
             TextField(
               controller: _titleController,
               autofocus: true,
