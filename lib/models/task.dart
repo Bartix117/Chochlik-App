@@ -6,37 +6,49 @@ enum TaskCategory {
   const TaskCategory(this.label);
 }
 
-
 class Task {
   final String id;
   final String title;
   final TaskCategory category;
+  final String date; // Data zadania w formacie 'YYYY-MM-DD', np. '2026-11-30'
   bool isDone;
 
   Task({
     required this.id,
     required this.title,
     required this.category,
+    required this.date,
     this.isDone = false,
   });
 
-  // Zamienia obiekt Task na mapę (klucz: wartość), którą łatwo zapisać jako tekst
-  Map<String, dynamic> toJson() {
+  // Pomocnicza metoda zamieniająca DateTime na prosty tekst 'YYYY-MM-DD'
+  static String formatDate(DateTime dt) {
+    final year = dt.year.toString();
+    final month = dt.month.toString().padLeft(2, '0');
+    final day = dt.day.toString().padLeft(2, '0');
+    return '$year-$month-$day';
+  }
+
+  // Zamienia obiekt Task na mapę zgodną z kolumnami tabeli SQLite
+  // Pole isDone zapisujemy jako 1 (true) lub 0 (false), bo SQLite nie ma typu bool
+  Map<String, dynamic> toMap() {
     return {
       'id': id,
       'title': title,
-      'category': category.name, // zapisuje np. 'wazne'
-      'isDone': isDone,
+      'category': category.name,
+      'date': date,
+      'isDone': isDone ? 1 : 0,
     };
   }
 
-  // Odtwarza obiekt Task z zapisanej mapy
-  factory Task.fromJson(Map<String, dynamic> json) {
+  // Odtwarza obiekt Task z wiersza (mapy) pobranego z bazy SQLite
+  factory Task.fromMap(Map<String, dynamic> map) {
     return Task(
-      id: json['id'] as String,
-      title: json['title'] as String,
-      category: TaskCategory.values.byName(json['category'] as String),
-      isDone: json['isDone'] as bool,
+      id: map['id'] as String,
+      title: map['title'] as String,
+      category: TaskCategory.values.byName(map['category'] as String),
+      date: map['date'] as String,
+      isDone: (map['isDone'] as int) == 1,
     );
   }
 }

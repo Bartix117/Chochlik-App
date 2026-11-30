@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'screens/calendar_screen.dart';
 import 'screens/home_screen.dart';
 
 void main() {
+  // Zapewnia gotowość powiązań Fluttera przed użyciem bazy SQLite i SharedPreferences
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(const MyApp());
 }
 
@@ -17,7 +20,44 @@ class MyApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
         useMaterial3: true,
       ),
-      home: const HomeScreen(),
+      home: const MainScreen(),
+    );
+  }
+}
+
+class MainScreen extends StatefulWidget {
+  const MainScreen({super.key});
+
+  @override
+  State<MainScreen> createState() => _MainScreenState();
+}
+
+class _MainScreenState extends State<MainScreen> {
+  // Kontroler PageView: startujemy na stronie 0 (HomeScreen),
+  // a kalendarz znajduje się na stronie 1 (po prawej stronie ekranu głównego)
+  final PageController _pageController = PageController(initialPage: 0);
+  int _currentPage = 0;
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // PageView łączy ekran główny (indeks 0, startowy) z ekranem kalendarza (indeks 1, po prawej).
+    return PageView(
+      controller: _pageController,
+      onPageChanged: (index) {
+        setState(() {
+          _currentPage = index;
+        });
+      },
+      children: [
+        HomeScreen(isActive: _currentPage == 0),
+        const CalendarScreen(),
+      ],
     );
   }
 }
