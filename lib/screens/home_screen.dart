@@ -1,13 +1,20 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../db/database_helper.dart';
 import '../models/task.dart';
 
 class HomeScreen extends StatefulWidget {
   final bool isActive;
+  final VoidCallback onOpenStudy;
 
-  const HomeScreen({super.key, this.isActive = true});
+  const HomeScreen({
+    super.key,
+    this.isActive = true,
+    required this.onOpenStudy,
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -167,7 +174,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
-              // DOCELOWA GRAFIKA 
+              // DOCELOWA GRAFIKA
               // child: Image.asset('assets/images/tlo.png', fit: BoxFit.cover),
             ),
             // 1. GÓRA: Wyśrodkowana godzina
@@ -218,6 +225,19 @@ class _HomeScreenState extends State<HomeScreen> {
                         // DOCELOWA GRAFIKA
                         // Image.asset('assets/images/stworek.png', width: 200, height: 200, fit: BoxFit.contain),
                         const SizedBox(height: 16),
+                        FilledButton.icon(
+                          onPressed: widget.onOpenStudy,
+                          icon: const Icon(Icons.menu_book_rounded),
+                          label: const Text('Tryb nauki'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.deepPurple,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 24,
+                              vertical: 14,
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
