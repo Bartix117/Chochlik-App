@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../db/database_helper.dart';
 import '../models/task.dart';
+import '../widgets/daily_schedule_view.dart';
 
 class HomeScreen extends StatefulWidget {
   final bool isActive;
@@ -87,6 +88,15 @@ class _HomeScreenState extends State<HomeScreen> {
     await _loadTasks();
   }
 
+
+  Future<void> _toggleTaskDone(Task task) async {
+    final bool newStatus = !task.isDone;
+    setState(() {
+      task.isDone = newStatus;
+    });
+    await DatabaseHelper.instance.updateTaskStatus(task.id, newStatus);
+  }
+  
   String get _formattedTime {
     final hour = _now.hour.toString().padLeft(2, '0');
     final minute = _now.minute.toString().padLeft(2, '0');
@@ -113,6 +123,20 @@ class _HomeScreenState extends State<HomeScreen> {
 
     // Jeśli użytkownik zapisał zadanie (a nie zamknął ekranu krzyżykiem X)
     if (added == true) {
+      await _loadTasks();
+    }
+  }
+   
+  Future<void> _openEditTask(Task task) async {
+    final bool? updated = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (context) => AddTaskScreen(taskToEdit: task),
+      ),
+    );
+
+    if (updated == true) {
       await _loadTasks();
     }
   }
@@ -415,75 +439,12 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
-                      if (_filteredTasks.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 32),
-                          child: Center(
-                            child: Text('Brak zadań w tej kategorii na dziś.'),
-                          ),
-                        )
-                      else
-                        ..._filteredTasks.map((task) {
-                          return Column(
-                            children: [
-                              Material(
-                                color: Colors.transparent,
-                                child: CheckboxListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  controlAffinity: ListTileControlAffinity.leading,
-                                  value: task.isDone,
-                                  title: Text(
-                                    task.title,
-                                    style: TextStyle(
-                                      decoration: task.isDone
-                                          ? TextDecoration.lineThrough
-                                          : null,
-                                      color: task.isDone
-                                          ? Colors.grey
-                                          : Colors.black87,
-                                    ),
-                                  ),
-                                  secondary: IconButton(
-                                    tooltip: 'Usuń zadanie',
-                                    // TYMCZASOWY KWADRAT
-                                    icon: Container(
-                                      width: 28,
-                                      height: 28,
-                                      decoration: BoxDecoration(
-                                        color: Colors.red.shade100,
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: const Center(
-                                        child: Text(
-                                          'X',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                            color: Colors.red,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    // DOCELOWA GRAFIKA
-                                    // icon: Image.asset('assets/images/usun.png', width: 28, height: 28),
-                                    onPressed: () => _deleteTask(task.id),
-                                  ),
-                                  onChanged: (value) async {
-                                    final bool newStatus = value ?? false;
-                                    setState(() {
-                                      task.isDone = newStatus;
-                                    });
-                                    // Zapisuje nowy status ukończenia w bazie SQLite
-                                    await DatabaseHelper.instance
-                                        .updateTaskStatus(task.id, newStatus);
-                                  },
-                                ),
-                              ),
-                              const Divider(height: 1),
-                            ],
-                          );
-                        }),
+                      DailyScheduleView(
+                        tasks: _filteredTasks,
+                        onToggleDone: _toggleTaskDone,
+                        onDelete: _deleteTask,
+                        onEdit: _openEditTask,
+                      ),
                     ],
                   ),
                 );
@@ -498,8 +459,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
 class AddTaskScreen extends StatefulWidget {
   final String? initialDate;
-
-  const AddTaskScreen({super.key, this.initialDate});
+  final Task? taskToEdit;
+  const AddTaskScreen({super.key, this.initialDate, this.taskToEdit});
 
   @override
   State<AddTaskScreen> createState() => _AddTaskScreenState();
@@ -508,6 +469,31 @@ class AddTaskScreen extends StatefulWidget {
 class _AddTaskScreenState extends State<AddTaskScreen> {
   final TextEditingController _titleController = TextEditingController();
   TaskCategory _selectedCategory = TaskCategory.wazne;
+  TimeOfDay? _startTime;
+  TimeOfDay? _endTime;
+  int _repeatDays = 0;
+  TimeOfDay _parseTimeOfDay(String time) {
+    final parts = time.split(':');
+    return TimeOfDay(
+      hour: int.parse(parts[0]),
+      minute: int.parse(parts[1]),
+    );
+  }
+  @override
+    void initState() {
+    super.initState();
+    final task = widget.taskToEdit;
+    if (task != null) {
+      _titleController.text = task.title;
+      _selectedCategory = task.category;
+      if (task.startTime != null) {
+        _startTime = _parseTimeOfDay(task.startTime!);
+      }
+      if (task.endTime != null) {
+        _endTime = _parseTimeOfDay(task.endTime!);
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -515,40 +501,134 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
     super.dispose();
   }
 
-  // Zapisuje nowe zadanie bezpośrednio do bazy SQLite i zamyka ekran
-  Future<void> _submit() async {
+  String _formatTimeOfDay(TimeOfDay time) {
+    final hour = time.hour.toString().padLeft(2, '0');
+    final minute = time.minute.toString().padLeft(2, '0');
+    return '$hour:$minute';
+  }
+
+  TimeOfDay _addOneHour(TimeOfDay time)
+  {
+    if(time.hour >= 23)
+    {
+      return const TimeOfDay(hour: 23, minute: 59);
+    }
+    return TimeOfDay(hour: time.hour + 1, minute: time.minute);
+  }
+
+  Future<void> _pickStartTime() async 
+  {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _startTime ?? TimeOfDay.now(),
+    );
+
+    if(picked != null)
+    {
+      setState(() {
+        _startTime = picked;
+        final int startMinutes = picked.hour * 60 + picked.minute;
+        final int? endMinutes = _endTime == null ? null: _endTime!.hour * 60 + _endTime!.minute;
+        if (endMinutes == null || endMinutes <= startMinutes)
+        {
+          _endTime = _addOneHour(picked);
+        }
+      });
+    }
+  }
+
+  Future<void> _pickEndTime() async
+  {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _endTime ?? _startTime ?? TimeOfDay.now(),
+
+    );
+    if (picked == null)
+    {
+     return;
+    }
+    setState((){
+      _endTime = picked;
+    });
+  }
+
+  void _clearTime()
+  {
+    setState(()
+    {
+      _startTime= null;
+      _endTime=null;
+    });
+  }
+
+   Future<void> _submit() async {
     final text = _titleController.text.trim();
     if (text.isEmpty) return;
 
+    final editing = widget.taskToEdit;
     final String taskDate =
-        widget.initialDate ?? Task.formatDate(DateTime.now());
+        editing?.date ?? widget.initialDate ?? Task.formatDate(DateTime.now());
+    final String? formattedStart =
+        _startTime != null ? _formatTimeOfDay(_startTime!) : null;
+    final String? formattedEnd =
+        _endTime != null ? _formatTimeOfDay(_endTime!) : null;
 
-    final newTask = Task(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      title: text,
-      category: _selectedCategory,
-      date: taskDate,
-    );
+    if (editing != null) {
+      // Tryb edycji: aktualizujemy tylko to jedno wybrane zadanie
+      final updatedTask = Task(
+        id: editing.id,
+        title: text,
+        category: _selectedCategory,
+        date: taskDate,
+        startTime: formattedStart,
+        endTime: formattedEnd,
+        isDone: editing.isDone,
+      );
+      await DatabaseHelper.instance.updateTask(updatedTask);
+    } else {
+      // Tryb dodawania: pętla zapisuje zadanie (i jego kopie na 30 dni, jeśli wybrano powtarzanie)
+      final DateTime baseDate = DateTime.parse(taskDate);
+      final int baseId = DateTime.now().millisecondsSinceEpoch;
+      final int maxDays = _repeatDays == 0 ? 0 : 30;
+      final int step = _repeatDays == 0 ? 1 : _repeatDays;
 
-    await DatabaseHelper.instance.insertTask(newTask);
+      for (int dayOffset = 0; dayOffset <= maxDays; dayOffset += step) {
+        final DateTime copyDate = DateTime(
+          baseDate.year,
+          baseDate.month,
+          baseDate.day + dayOffset,
+        );
+        final newTask = Task(
+          id: '${baseId}_$dayOffset',
+          title: text,
+          category: _selectedCategory,
+          date: Task.formatDate(copyDate),
+          startTime: formattedStart,
+          endTime: formattedEnd,
+        );
+        await DatabaseHelper.instance.insertTask(newTask);
+      }
+    }
+
     if (!mounted) return;
-
-    // Zamyka ekran i informuje poprzedni widok, że dodano nowe zadanie
     Navigator.pop(context, true);
   }
-
   @override
   Widget build(BuildContext context) {
-    final String displayedDate =
-        widget.initialDate ?? Task.formatDate(DateTime.now());
+     final bool isEditing = widget.taskToEdit != null;
+    final String displayedDate = widget.taskToEdit?.date ??
+        widget.initialDate ??
+        Task.formatDate(DateTime.now());
 
     return Scaffold(
       backgroundColor: const Color(0xFFF5F3FF),
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
-        title: const Text(
-          'Nowe zadanie',
-          style: TextStyle(fontWeight: FontWeight.bold),
+        title: Text(
+          isEditing ? 'Edytuj zadanie' : 'Nowe zadanie',
+          style: const TextStyle(fontWeight: FontWeight.bold),
         ),
       ),
       body: Padding(
@@ -602,7 +682,102 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                 );
               }).toList(),
             ),
-            const Spacer(), // wypycha przycisk zapisu na sam dół ekranu
+            const SizedBox(height: 24),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children:[
+                Text(
+                  'Godzina (opcjonalnie)',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                  ),
+                   if (_startTime != null || _endTime != null)
+                  TextButton.icon(
+                    onPressed: _clearTime,
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    label: const Text('Wyczyść'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child:OutlinedButton.icon(
+                    onPressed:_pickStartTime,
+                    style:OutlinedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: Colors.deepPurple,
+                      side: BorderSide(color: Colors.deepPurple.shade200),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      
+                    ),
+                    icon: const Icon(Icons.schedule_rounded, size:20),
+                    label: Text(_startTime!= null
+                                  ?'Od: ${_formatTimeOfDay(_startTime!)}'
+                                  :'Od: --:--',
+                                  ),
+                  ),
+                ),
+                const SizedBox(width:12),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed:_startTime == null ? null: _pickEndTime,
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: Colors.deepPurple,
+                      side: BorderSide(color: Colors.deepPurple.shade200),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    icon: const Icon(Icons.watch_later_rounded, size: 20),
+                    label: Text(
+                      _endTime != null
+                        ? 'Do: ${_formatTimeOfDay(_endTime!)}'
+                        : 'Do: --:--',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+                        if (!isEditing) ...[
+              const SizedBox(height: 24),
+              Text(
+                'Powtarzanie (przez 30 dni)',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: {
+                  0: 'Brak',
+                  1: 'Codziennie',
+                  2: 'Co 2 dni',
+                  7: 'Co tydzień',
+                }.entries.map((entry) {
+                  return ChoiceChip(
+                    label: Text(entry.value),
+                    selected: _repeatDays == entry.key,
+                    onSelected: (_) {
+                      setState(() {
+                        _repeatDays = entry.key;
+                      });
+                    },
+                  );
+                }).toList(),
+              ),
+            ],
+            const Spacer(),
+
             FilledButton(
               onPressed: _submit,
               style: FilledButton.styleFrom(
@@ -611,9 +786,9 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                   borderRadius: BorderRadius.circular(16),
                 ),
               ),
-              child: const Text(
-                'Dodaj zadanie',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              child: Text(
+                isEditing ? 'Zapisz zmiany' : 'Dodaj zadanie',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
             ),
           ],
