@@ -1,6 +1,8 @@
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
+
 import '../models/task.dart';
+import '../models/study_session.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
@@ -39,6 +41,25 @@ class DatabaseHelper {
         startTime TEXT,
         endTime TEXT,
         isDone INTEGER NOT NULL
+      )
+    ''');
+    await _createStudySessionsTable(db);
+  }
+
+  Future<void> _upgradeDB(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await _createStudySessionsTable(db);
+    }
+  }
+
+  Future<void> _createStudySessionsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE study_sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        date TEXT NOT NULL,
+        durationMinutes INTEGER NOT NULL,
+        taskTitle TEXT,
+        completedAt TEXT NOT NULL
       )
     ''');
   }
@@ -101,10 +122,22 @@ class DatabaseHelper {
   // Usuwa zadanie o podanym id z bazy danych
   Future<void> deleteTask(String id) async {
     final db = await database;
-    await db.delete(
-      'tasks',
-      where: 'id = ?',
-      whereArgs: [id],
+    await db.delete('tasks', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> insertStudySession(StudySession session) async {
+    final db = await database;
+    await db.insert('study_sessions', session.toMap());
+  }
+
+  Future<List<StudySession>> getStudySessionsByDate(String date) async {
+    final db = await database;
+    final maps = await db.query(
+      'study_sessions',
+      where: 'date = ?',
+      whereArgs: [date],
+      orderBy: 'completedAt DESC',
     );
+    return maps.map((map) => StudySession.fromMap(map)).toList();
   }
 }

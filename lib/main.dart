@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+
 import 'screens/calendar_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/study_screen.dart';
 
 void main() {
   // Zapewnia gotowość powiązań Fluttera przed użyciem bazy SQLite i SharedPreferences
@@ -55,8 +57,26 @@ class _MainScreenState extends State<MainScreen> {
         });
       },
       children: [
-        HomeScreen(isActive: _currentPage == 0),
+        HomeScreen(
+          isActive: _currentPage == 0,
+          onOpenStudy: () {
+            _pageController.animateToPage(
+              2,
+              duration: const Duration(milliseconds: 350),
+              curve: Curves.easeInOut,
+            );
+          },
+        ),
         const CalendarScreen(),
+        StudyScreen(
+          onExit: () {
+            _pageController.animateToPage(
+              0,
+              duration: const Duration(milliseconds: 350),
+              curve: Curves.easeInOut,
+            );
+          },
+        ),
       ],
     );
   }
