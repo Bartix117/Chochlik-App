@@ -3,6 +3,9 @@ import '../db/database_helper.dart';
 import '../models/task.dart';
 import 'home_screen.dart';
 
+import '../widgets/daily_schedule_view.dart';
+import '../services/notification_service.dart';
+
 class DayTasksScreen extends StatefulWidget {
   final DateTime selectedDate;
 
@@ -58,7 +61,7 @@ class _DayTasksScreenState extends State<DayTasksScreen> {
     });
   }
 
-  // Otwiera ekran dodawania nowego zadania z ustawioną datą tego dnia
+
   Future<void> _openAddNewTask() async {
     final bool? added = await Navigator.push<bool>(
       context,
@@ -73,6 +76,19 @@ class _DayTasksScreenState extends State<DayTasksScreen> {
     }
   }
 
+  Future<void> _openEditTask(Task task) async {
+    final bool? updated = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (context) => AddTaskScreen(taskToEdit: task),
+      ),
+    );
+
+    if (updated == true) {
+      await _loadDayTasks();
+    }
+  }
   // Otwiera okno z listą istniejących zadań i kopiuje wybrane zadanie na ten dzień
   Future<void> _openAddExistingTaskDialog() async {
     final allTasks = await DatabaseHelper.instance.getAllTasks();
@@ -135,10 +151,23 @@ class _DayTasksScreenState extends State<DayTasksScreen> {
     await _loadDayTasks();
   }
 
-  // Usuwa zadanie z bazy SQLite i odświeża listę
-  Future<void> _deleteTask(String id) async {
+ Future<void> _deleteTask(String id) async {
     await DatabaseHelper.instance.deleteTask(id);
+    await NotificationService.instance.cancelTaskNotification(id);
     await _loadDayTasks();
+  }
+
+   Future<void> _toggleTaskDone(Task task) async {
+    final bool newStatus = !task.isDone;
+    setState(() {
+      task.isDone = newStatus;
+    });
+    await DatabaseHelper.instance.updateTaskStatus(task.id, newStatus);
+    if (newStatus) {
+      await NotificationService.instance.cancelTaskNotification(task.id);
+    } else {
+      await NotificationService.instance.scheduleTaskNotification(task);
+    }
   }
 
   @override
@@ -389,73 +418,14 @@ class _DayTasksScreenState extends State<DayTasksScreen> {
                         ),
                       ],
                     ),
-                    child: _dayTasks.isEmpty
-                        ? const Center(
-                            child: Text(
-                              'Brak zadań zaplanowanych na ten dzień.',
-                              style: TextStyle(color: Colors.black54),
-                            ),
-                          )
-                        : ListView.separated(
-                            itemCount: _dayTasks.length,
-                            separatorBuilder: (_, _) =>
-                                const Divider(height: 1),
-                            itemBuilder: (context, index) {
-                              final task = _dayTasks[index];
-                              return CheckboxListTile(
-                                contentPadding: EdgeInsets.zero,
-                                controlAffinity:
-                                    ListTileControlAffinity.leading,
-                                value: task.isDone,
-                                title: Text(
-                                  task.title,
-                                  style: TextStyle(
-                                    decoration: task.isDone
-                                        ? TextDecoration.lineThrough
-                                        : null,
-                                    color: task.isDone
-                                        ? Colors.grey
-                                        : Colors.black87,
-                                  ),
-                                ),
-                                subtitle: Text(task.category.label),
-                                secondary: IconButton(
-                                  tooltip: 'Usuń zadanie',
-                                  // TYMCZASOWY KWADRAT
-                                  icon: Container(
-                                    width: 28,
-                                    height: 28,
-                                    decoration: BoxDecoration(
-                                      color: Colors.red.shade100,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: const Center(
-                                      child: Text(
-                                        'X',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.red,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  // DOCELOWA GRAFIKA
-                                  // icon: Image.asset('assets/images/usun.png', width: 28, height: 28),
-                                  onPressed: () => _deleteTask(task.id),
-                                ),
-                                onChanged: (value) async {
-                                  final bool newStatus = value ?? false;
-                                  setState(() {
-                                    task.isDone = newStatus;
-                                  });
-                                  // Zapisuje nowy status ukończenia zadania w bazie SQLite
-                                  await DatabaseHelper.instance
-                                      .updateTaskStatus(task.id, newStatus);
-                                },
-                              );
-                            },
-                          ),
+                    child: SingleChildScrollView(
+                      child: DailyScheduleView(
+                        tasks: _dayTasks,
+                        onToggleDone: _toggleTaskDone,
+                        onDelete: _deleteTask,
+                        onEdit: _openEditTask,
+                      ),
+                    ),
                   ),
                 ),
               ],

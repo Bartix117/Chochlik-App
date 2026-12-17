@@ -5,7 +5,6 @@ import '../models/task.dart';
 import '../models/study_session.dart';
 
 class DatabaseHelper {
-  // Jedna wspólna instancja klasy (singleton), aby nie otwierać bazy wielokrotnie
   static final DatabaseHelper instance = DatabaseHelper._init();
   static Database? _database;
 
@@ -23,9 +22,9 @@ class DatabaseHelper {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, fileName);
 
-    return openDatabase(
+     return openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: _createDB,
       onUpgrade: _upgradeDB,
     );
@@ -39,6 +38,10 @@ class DatabaseHelper {
         title TEXT NOT NULL,
         category TEXT NOT NULL,
         date TEXT NOT NULL,
+        startTime TEXT,
+        endTime TEXT,
+        description TEXT,
+        subtasks TEXT,
         isDone INTEGER NOT NULL
       )
     ''');
@@ -46,8 +49,9 @@ class DatabaseHelper {
   }
 
   Future<void> _upgradeDB(Database db, int oldVersion, int newVersion) async {
-    if (oldVersion < 2) {
-      await _createStudySessionsTable(db);
+        if (oldVersion < 3) {
+      await db.execute('ALTER TABLE tasks ADD COLUMN description TEXT');
+      await db.execute('ALTER TABLE tasks ADD COLUMN subtasks TEXT');
     }
   }
 
@@ -63,14 +67,12 @@ class DatabaseHelper {
     ''');
   }
 
-  // Pobiera wszystkie zadania z bazy danych (od najnowszych)
   Future<List<Task>> getAllTasks() async {
     final db = await database;
     final maps = await db.query('tasks', orderBy: 'id DESC');
     return maps.map((map) => Task.fromMap(map)).toList();
   }
 
-  // Pobiera zadania przypisane do konkretnej daty (np. '2026-11-30')
   Future<List<Task>> getTasksByDate(String date) async {
     final db = await database;
     final maps = await db.query(
@@ -100,6 +102,16 @@ class DatabaseHelper {
       {'isDone': isDone ? 1 : 0},
       where: 'id = ?',
       whereArgs: [id],
+    );
+  }
+
+  Future<void> updateTask(Task task) async {
+    final db = await database;
+    await db.update(
+      'tasks',
+      task.toMap(),
+      where: 'id = ?',
+      whereArgs: [task.id],
     );
   }
 

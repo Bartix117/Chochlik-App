@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'screens/calendar_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/study_screen.dart';
+import 'services/notification_service.dart';
 
-void main() {
+Future<void> main() async{
   // Zapewnia gotowość powiązań Fluttera przed użyciem bazy SQLite i SharedPreferences
   WidgetsFlutterBinding.ensureInitialized();
+  await NotificationService.instance.init();
   runApp(const MyApp());
 }
 
