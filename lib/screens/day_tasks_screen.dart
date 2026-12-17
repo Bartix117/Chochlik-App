@@ -4,6 +4,7 @@ import '../models/task.dart';
 import 'home_screen.dart';
 
 import '../widgets/daily_schedule_view.dart';
+import '../services/notification_service.dart';
 
 class DayTasksScreen extends StatefulWidget {
   final DateTime selectedDate;
@@ -150,18 +151,23 @@ class _DayTasksScreenState extends State<DayTasksScreen> {
     await _loadDayTasks();
   }
 
-  // Usuwa zadanie z bazy SQLite i odświeża listę
-  Future<void> _deleteTask(String id) async {
+ Future<void> _deleteTask(String id) async {
     await DatabaseHelper.instance.deleteTask(id);
+    await NotificationService.instance.cancelTaskNotification(id);
     await _loadDayTasks();
   }
 
-  Future<void> _toggleTaskDone(Task task) async {
+   Future<void> _toggleTaskDone(Task task) async {
     final bool newStatus = !task.isDone;
     setState(() {
       task.isDone = newStatus;
     });
     await DatabaseHelper.instance.updateTaskStatus(task.id, newStatus);
+    if (newStatus) {
+      await NotificationService.instance.cancelTaskNotification(task.id);
+    } else {
+      await NotificationService.instance.scheduleTaskNotification(task);
+    }
   }
 
   @override

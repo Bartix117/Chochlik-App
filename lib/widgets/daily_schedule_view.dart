@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/task.dart';
+import 'task_details_sheet.dart';
 
 class DailyScheduleView extends StatefulWidget {
  
@@ -42,6 +43,14 @@ class _DailyScheduleViewState extends State<DailyScheduleView> {
     super.dispose();
   }
 
+  void _openTaskDetails(Task task) {
+    showTaskDetailsSheet(
+      context,
+      task: task,
+      onUpdated: () => setState(() {}),
+    );
+  }
+
   int _timeToMinutes(String time)
   {
     final parts= time.split(':');
@@ -82,8 +91,7 @@ class _DailyScheduleViewState extends State<DailyScheduleView> {
       width: width,
       height: height,
       child: GestureDetector(
-        onTap: () => widget.onToggleDone(task),
-        // Przytrzymanie palcem otwiera formularz edycji zadania
+        onTap: () => _openTaskDetails(task),
         onLongPress: () => widget.onEdit(task),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -95,6 +103,19 @@ class _DailyScheduleViewState extends State<DailyScheduleView> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              GestureDetector(
+                onTap: () => widget.onToggleDone(task),
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 5, top: 1),
+                  child: Icon(
+                    task.isDone
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    size: 15,
+                    color: textColor,
+                  ),
+                ),
+              ),
               Expanded(
                 child: height >= 42
                     ? Column(
@@ -371,55 +392,62 @@ class _DailyScheduleViewState extends State<DailyScheduleView> {
             ),
           )
         else
-          ...untimedTasks.map((task) {
+                    ...untimedTasks.map((task) {
+            final int doneSubs = task.subtasks.where((s) => s.isDone).length;
+            final String subtitleText = task.subtasks.isEmpty
+                ? task.category.label
+                : '${task.category.label} • Podzadania: $doneSubs/${task.subtasks.length}';
+
             return Column(
               children: [
-                // Przytrzymanie wiersza palcem otwiera edycję zadania
-                GestureDetector(
-                  onLongPress: () => widget.onEdit(task),
-                  child: CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  // Kliknięcie w sam checkbox przełącza wyłącznie isDone
+                  leading: Checkbox(
                     value: task.isDone,
-                    title: Text(
-                      task.title,
-                      style: TextStyle(
-                        decoration:
-                            task.isDone ? TextDecoration.lineThrough : null,
-                        color: task.isDone ? Colors.grey : Colors.black87,
-                      ),
+                    onChanged: (_) => widget.onToggleDone(task),
+                  ),
+                  // Zwykłe kliknięcie w wiersz otwiera okienko szczegółów
+                  onTap: () => _openTaskDetails(task),
+                  // Przytrzymanie palcem nadal otwiera edycję zadania
+                  onLongPress: () => widget.onEdit(task),
+                  title: Text(
+                    task.title,
+                    style: TextStyle(
+                      decoration:
+                          task.isDone ? TextDecoration.lineThrough : null,
+                      color: task.isDone ? Colors.grey : Colors.black87,
                     ),
-                    subtitle: Text(task.category.label),
-                    secondary: IconButton(
-                      tooltip: 'Usuń zadanie',
-                      icon: Container(
-                        width: 28,
-                        height: 28,
-                        decoration: BoxDecoration(
-                          color: Colors.red.shade100,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: const Center(
-                          child: Text(
-                            'X',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.red,
-                            ),
+                  ),
+                  subtitle: Text(subtitleText),
+                  trailing: IconButton(
+                    tooltip: 'Usuń zadanie',
+                    icon: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade100,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Center(
+                        child: Text(
+                          'X',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.red,
                           ),
                         ),
                       ),
-                      onPressed: () => widget.onDelete(task.id),
                     ),
-                    onChanged: (_) => widget.onToggleDone(task),
+                    onPressed: () => widget.onDelete(task.id),
                   ),
                 ),
                 const Divider(height: 1),
               ],
             );
           }),
-      ],
+            ],
     );
   }
 

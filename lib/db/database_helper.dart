@@ -22,9 +22,9 @@ class DatabaseHelper {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, fileName);
 
-    return openDatabase(
+     return openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: _createDB,
       onUpgrade: _upgradeDB,
     );
@@ -40,6 +40,8 @@ class DatabaseHelper {
         date TEXT NOT NULL,
         startTime TEXT,
         endTime TEXT,
+        description TEXT,
+        subtasks TEXT,
         isDone INTEGER NOT NULL
       )
     ''');
@@ -47,8 +49,9 @@ class DatabaseHelper {
   }
 
   Future<void> _upgradeDB(Database db, int oldVersion, int newVersion) async {
-    if (oldVersion < 2) {
-      await _createStudySessionsTable(db);
+        if (oldVersion < 3) {
+      await db.execute('ALTER TABLE tasks ADD COLUMN description TEXT');
+      await db.execute('ALTER TABLE tasks ADD COLUMN subtasks TEXT');
     }
   }
 
@@ -62,13 +65,6 @@ class DatabaseHelper {
         completedAt TEXT NOT NULL
       )
     ''');
-  }
-
-  Future<void> _upgradeDB(Database db, int oldVersion, int newVersion) async {
-    if (oldVersion < 2) {
-      await db.execute('ALTER TABLE tasks ADD COLUMN startTime TEXT');
-      await db.execute('ALTER TABLE tasks ADD COLUMN endTime TEXT');
-    }
   }
 
   Future<List<Task>> getAllTasks() async {
